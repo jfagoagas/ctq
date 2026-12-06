@@ -316,8 +316,22 @@ func TestFallbackForRejectedCert(t *testing.T) {
 	}
 	if got := scopeDBCerts(parsed, "example.com", true, true, time.Now()); !reflect.DeepEqual(got[0], Certificate{
 		ID: "987119772", Source: "crtsh-db", Issuer: want.Issuer, DNSNames: want.DNSNames, NotBefore: nb, NotAfter: na,
+		DER: parsed[0].der, // a parsed row keeps its certificate for the certificate view
 	}) {
-		t.Errorf("parsed row differs from its fallback twin: %+v", got)
+		t.Errorf("parsed row differs from its fallback twin: %+v", got[0].ID)
+	} else if d, err := Inspect(got[0].DER); err != nil || len(d.DNSNames) != 8 {
+		t.Errorf("the kept DER should open without a download: %v, %d names", err, len(d.DNSNames))
+	}
+
+	// Past the budget the oldest rows give theirs up; the newest keep it.
+	origKeep := crtshDBKeepBytes
+	crtshDBKeepBytes = len(parsed[0].der) + 1
+	older, newer := parsed[0], parsed[0]
+	older.id, older.key, newer.id, newer.key = 1, "older", 2, "newer"
+	budget := scopeDBCerts([]dbCert{newer, older}, "example.com", true, true, time.Now())
+	crtshDBKeepBytes = origKeep
+	if len(budget) != 2 || budget[0].ID != "1" || budget[0].DER != nil || budget[1].DER == nil {
+		t.Errorf("over budget: want only id 2 to keep its DER, got %d rows", len(budget))
 	}
 
 	// Next to the real certificate, the copy collapses into it.

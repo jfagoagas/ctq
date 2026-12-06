@@ -86,6 +86,10 @@ func (m *Model) frame() []string {
 	}
 	w := m.boxWidth()
 	parts := []string{"", m.headerView(), ""}
+	if m.cert.open {
+		parts = append(parts, m.certBox(), m.statusView(), m.helpView())
+		return m.indent(parts)
+	}
 	// Whichever input has focus gets the accent border; the main box dims meanwhile.
 	parts = append(parts, box(m.tabsTitle(), m.tabsRight(), m.mainBody(), w, m.mainBoxHeight, !m.editingDomain))
 	if m.detail {
@@ -99,8 +103,11 @@ func (m *Model) frame() []string {
 		parts = append(parts, box(boxTitle("Search a domain", colorAccent), "", line, w, promptBoxHeight, true))
 	}
 	parts = append(parts, m.statusView(), m.helpView())
+	return m.indent(parts)
+}
 
-	// Indent every line by the margin: boxes, header and status alike.
+// indent joins the parts and indents every line by the margin: boxes, header and status alike.
+func (m *Model) indent(parts []string) []string {
 	margin := strings.Repeat(" ", marginX)
 	out := strings.Split(lipgloss.JoinVertical(lipgloss.Left, parts...), "\n")
 	for i, l := range out {
@@ -287,8 +294,12 @@ func (m *Model) liveStatus() string {
 func (m *Model) helpView() string {
 	keys := "d domain · tab/1-5 switch · / filter · enter details · y copy · r search · s source · w live · q quit"
 	switch {
+	case m.cert.open:
+		keys = "↑↓ pgup pgdn scroll · y copy PEM · esc back · q quit"
 	case m.editingDomain:
 		keys = "enter search · esc cancel · ctrl+c quit"
+	case m.tab == tabHistory || m.tab == tabLive:
+		keys = "c certificate · " + keys
 	case m.tab == tabNames:
 		keys = "o sort · " + keys
 	}

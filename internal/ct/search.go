@@ -2,6 +2,8 @@ package ct
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 // Searcher looks up historical certificates through a CT aggregator.
@@ -119,6 +122,8 @@ func (CertSpotter) Name() string { return "certspotter" }
 
 type certspotterRow struct {
 	ID       string   `json:"id"`
+	SHA256   string   `json:"cert_sha256"`
+	DER      []byte   `json:"cert_der"` // base64 in the JSON
 	DNSNames []string `json:"dns_names"`
 	Issuer   *struct {
 		Name string `json:"name"`
@@ -160,7 +165,9 @@ func (s CertSpotter) Search(ctx context.Context, domain string, subdomains, incl
 	q := url.Values{
 		"domain":             {domain},
 		"include_subdomains": {strconv.FormatBool(subdomains)},
-		"expand":             {"dns_names", "issuer"},
+		// cert_der is the certificate itself. It roughly triples a page, and saves the
+		// certificate view a download from crt.sh, which is slow and lacks some of these.
+		"expand": {"dns_names", "issuer", "cert_der"},
 	}
 	var header map[string]string
 	if s.APIKey != "" {
@@ -172,6 +179,7 @@ func (s CertSpotter) Search(ctx context.Context, domain string, subdomains, incl
 	Trace(ctx, LevelInfo, "paginating up to %d pages", maxPages)
 
 	var certs []Certificate
+	kept, oldest := 0, 0 // bytes of DER held, and the first row that may still hold some
 	for page := 0; page < maxPages; page++ {
 		resp, err := s.Client.Get(ctx, base+"?"+q.Encode(), header)
 		if err != nil {
@@ -202,10 +210,23 @@ func (s CertSpotter) Search(ctx context.Context, domain string, subdomains, incl
 				continue
 			}
 			c := Certificate{ID: r.ID, Source: s.Name(), DNSNames: names, NotBefore: nb, NotAfter: na}
+			if IsCrtShRef(r.SHA256) {
+				c.SHA256 = strings.ToLower(r.SHA256)
+				// Only a certificate that matches its own fingerprint is kept.
+				if sum := sha256.Sum256(r.DER); hex.EncodeToString(sum[:]) == c.SHA256 {
+					c.DER = r.DER
+					kept += len(r.DER)
+				}
+			}
 			if r.Issuer != nil {
 				c.Issuer = sanitize(r.Issuer.Name)
 			}
 			certs = append(certs, c)
+		}
+		// Cert Spotter lists oldest first: past the budget the oldest rows give up their DER.
+		for ; kept > certspotterKeepBytes && oldest < len(certs); oldest++ {
+			kept -= len(certs[oldest].DER)
+			certs[oldest].DER = nil
 		}
 		Trace(ctx, LevelInfo, "page %d: %d issuances, %d in scope so far", page+1, len(rows), len(certs))
 		after := nextCursor(resp.Header.Get("Link"))
@@ -217,6 +238,10 @@ func (s CertSpotter) Search(ctx context.Context, domain string, subdomains, incl
 	searchWarnf(ctx, s.Warn, "certspotter: stopped after %d pages, results are incomplete", maxPages)
 	return certs, nil
 }
+
+// certspotterKeepBytes caps the DER a search keeps for the certificate view, like
+// crtshDBKeepBytes. Rows past it are downloaded from crt.sh when opened.
+var certspotterKeepBytes = 64 << 20 // tests lower it
 
 // Auto tries each source in order and returns the first answer. When a source
 // reports that its backend is overloaded, later sources on the same backend are

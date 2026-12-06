@@ -3,6 +3,7 @@
 //	ctq search [flags] <domain>   certificates already logged (crt.sh, Cert Spotter)
 //	ctq watch  [flags] <domain>   new certificates, tailed directly from all CT logs
 //	ctq tui    [flags] [domain]   interactive: history, live feed and subdomain inventory
+//	ctq cert   [flags] <cert>     one certificate in full: a crt.sh id, a SHA-256, a file or stdin
 //	ctq version                   print the version
 package main
 
@@ -20,6 +21,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -36,6 +38,7 @@ Usage:
   ctq search [flags] <domain>   certificates already logged (crt.sh, Cert Spotter)
   ctq watch  [flags] <domain>   new certificates, tailed directly from all CT logs
   ctq tui    [flags] [domain]   interactive: history, live feed and subdomain inventory
+  ctq cert   [flags] <cert>     one certificate in full: a crt.sh id, a SHA-256, a file or stdin
   ctq version                   print the version
 
 Run "ctq <command> -h" for flags.
@@ -45,6 +48,9 @@ Run "ctq <command> -h" for flags.
 var (
 	searcherFor = newSearcher
 	fetchLogs   = ct.FetchLogs
+	logNamesFor = ct.FetchLogNames
+	crtshBase   = ""                  // where certificates are downloaded from; empty means crt.sh
+	stdin       = io.Reader(os.Stdin) // what `ctq cert -` reads
 )
 
 func main() {
@@ -60,6 +66,8 @@ func main() {
 var (
 	sources = []string{"auto", "crtsh-db", "crtsh", "certspotter"}
 	outputs = []string{"names", "table", "json"}
+
+	certOutputs = []string{"text", "json", "pem"}
 )
 
 // usageError is a bad command line: a flag, flag value or domain argument. run exits 2 on it.
@@ -88,6 +96,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = runWatch(ctx, args[1:], stdout, stderr)
 	case "tui":
 		err = runTUI(ctx, args[1:], stdout, stderr)
+	case "cert":
+		err = runCert(ctx, args[1:], stdout, stderr)
 	case "-h", "-help", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -451,6 +461,7 @@ func runTUI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		return err
 	}
 
+	ins := &inspector{client: ct.NewClient(min(*timeout, 30*time.Second), 2)}
 	model := tui.New(ctx, tui.Options{
 		Domain:     domain,
 		Subdomains: !*exact,
@@ -478,6 +489,20 @@ func runTUI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 				w.Emit, w.Progress, w.Error = h.Emit, h.Progress, h.Error
 				return w.Run(ctx)
 			},
+			Inspect: func(ctx context.Context, ref string, der []byte, warn io.Writer) (ct.Details, error) {
+				if der == nil {
+					var err error
+					if der, err = ins.fetch(ctx, ref); err != nil {
+						return ct.Details{}, err
+					}
+				}
+				d, err := ct.Inspect(der)
+				if err != nil {
+					return ct.Details{}, fmt.Errorf("can't parse the certificate: %w", err)
+				}
+				ins.nameLogs(ctx, &d, warn)
+				return d, nil
+			},
 		},
 	})
 	_, err := tea.NewProgram(model, tea.WithContext(ctx)).Run()
@@ -488,4 +513,132 @@ func runTUI(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		return nil //nolint:nilerr // a SIGTERM-cancelled TUI is a clean exit, see above
 	}
 	return err
+}
+
+// inspector loads and parses single certificates, for `ctq cert` and the TUI.
+type inspector struct {
+	client *ct.Client
+
+	mu    sync.Mutex
+	names map[string]string // log ID to log name, fetched on first use
+}
+
+// load reads a certificate from a file, from stdin ("-") or from crt.sh, by id or
+// SHA-256. A file wins over a reference with the same spelling.
+func (i *inspector) load(ctx context.Context, arg string) ([]byte, error) {
+	if arg == "-" {
+		data, err := io.ReadAll(io.LimitReader(stdin, maxCertInput))
+		if err != nil {
+			return nil, fmt.Errorf("reading stdin: %w", err)
+		}
+		return ct.DecodeCertificate(data)
+	}
+	f, err := os.Open(arg) //nolint:gosec // G304: the path is the user's own argument, and reading it is the command
+	if err == nil {
+		defer f.Close()
+		// Said here because reading a directory fails with a different message on each OS.
+		if st, err := f.Stat(); err == nil && st.IsDir() {
+			return nil, fmt.Errorf("%s is a directory", arg)
+		}
+		data, err := io.ReadAll(io.LimitReader(f, maxCertInput))
+		if err != nil {
+			return nil, err
+		}
+		return ct.DecodeCertificate(data)
+	}
+	// openssl prints fingerprints as AA:BB:…
+	ref := strings.ToLower(strings.ReplaceAll(arg, ":", ""))
+	switch {
+	case ct.IsCrtShRef(ref):
+		// Whatever the open error was: Windows rejects a name with colons instead of not finding it.
+		return i.fetch(ctx, ref)
+	case errors.Is(err, os.ErrNotExist):
+		return nil, usageErrorf("%q is not a file, a crt.sh id or a SHA-256 fingerprint", arg)
+	}
+	return nil, err
+}
+
+// maxCertInput caps a certificate read from a file or stdin. Real ones are a few KiB.
+const maxCertInput = 1 << 20
+
+func (i *inspector) fetch(ctx context.Context, ref string) ([]byte, error) {
+	return ct.CrtSh{Client: i.client, BaseURL: crtshBase}.FetchCertificate(ctx, ref)
+}
+
+// nameLogs names the logs behind d's SCTs. The log list is fetched once and kept;
+// a failed fetch only costs the names, and the next call tries again.
+func (i *inspector) nameLogs(ctx context.Context, d *ct.Details, warn io.Writer) {
+	if len(d.SCTs) == 0 {
+		return
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.names == nil {
+		names, err := logNamesFor(ctx, i.client)
+		if err != nil {
+			if ctx.Err() == nil {
+				fmt.Fprintf(warn, "ctq: SCT logs are shown by ID: %v\n", err)
+			}
+			return
+		}
+		i.names = names
+	}
+	d.NameLogs(i.names)
+}
+
+func runCert(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("cert", "cert [flags] <crt.sh id | sha256 | file | ->")
+	output := fs.String("o", "text", "text | json | pem")
+	timeout := fs.Duration("timeout", 30*time.Second, "per-request timeout")
+	noLogs := fs.Bool("no-logs", false, "show SCT logs by ID instead of fetching the CT log list for their names")
+	if err := parseFlags(fs, args, stdout, stderr); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return usageErrorf("expected exactly one certificate: a crt.sh id, a SHA-256 fingerprint, a PEM or DER file, or - for stdin")
+	}
+	if err := checkChoice("output", *output, certOutputs); err != nil {
+		return err
+	}
+
+	ins := &inspector{client: ct.NewClient(*timeout, 2)}
+	der, err := ins.load(ctx, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	d, err := ct.Inspect(der)
+	if err != nil {
+		return fmt.Errorf("can't parse the certificate: %w", err)
+	}
+	if *output != "pem" && !*noLogs {
+		ins.nameLogs(ctx, &d, stderr)
+	}
+	return writeCert(stdout, *output, d, time.Now())
+}
+
+func writeCert(w io.Writer, format string, d ct.Details, now time.Time) error {
+	switch format {
+	case "pem":
+		_, err := io.WriteString(w, d.PEM)
+		return err
+	case "json":
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(d)
+	case "text":
+		bw := bufio.NewWriter(w)
+		for _, f := range d.Fields(now) {
+			for i, v := range f.Values {
+				label := f.Label
+				if i > 0 {
+					label = ""
+				}
+				fmt.Fprintf(bw, "%-15s%s\n", label, v)
+			}
+		}
+		return bw.Flush()
+	default:
+		return fmt.Errorf("unknown output %q", format)
+	}
 }
