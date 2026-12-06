@@ -288,12 +288,13 @@ func crtshDBConfig() (*pgx.ConnConfig, error) {
 
 // crtshDBExpiredKeyPin is the SHA-256 of the public key (SPKI) that crt.sh serves
 // on port 5432. Its certificate there expired on 2026-06-21; crt.sh's HTTPS
-// certificate, valid until 2026-12-21, uses the same key.
+// certificate uses the same key and was renewed with it: the current one is valid
+// until 2027-02-20 (checked on 2026-12-06, when port 5432 still served the expired one).
 const crtshDBExpiredKeyPin = "f5178a69c95d4f2a114aa431ffd770905b87755f0c4f231675c2847f6a21ebda"
 
 // crtshDBPinUntil ends the exception: the HTTPS certificate with the pinned key
 // expires at this instant, and after it the key has no valid certificate anywhere.
-var crtshDBPinUntil = time.Date(2026, 12, 21, 23, 59, 59, 0, time.UTC)
+var crtshDBPinUntil = time.Date(2027, 2, 20, 23, 59, 59, 0, time.UTC)
 
 // verifyWithExpiredPin verifies the chain to roots (nil means the system pool) and
 // the hostname. If that fails only because the leaf has expired, and the leaf's
