@@ -153,7 +153,7 @@ func TestVerifyWithExpiredPinEnds(t *testing.T) {
 	if err == nil {
 		t.Fatal("accepted the pinned expired certificate after the pin ended")
 	}
-	if !strings.Contains(err.Error(), "issues/9") || !strings.Contains(err.Error(), "2026-12-21") {
+	if !strings.Contains(err.Error(), "issues/9") || !strings.Contains(err.Error(), "2027-02-20") {
 		t.Errorf("error does not explain itself: %v", err)
 	}
 	if classifyConnErr(fmt.Errorf("connect: %w", err)) != connFatal {
