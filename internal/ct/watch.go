@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,8 @@ type Match struct {
 	Index   uint64 `json:"index"`
 	Precert bool   `json:"precert"`
 	Certificate
+	// DER is the entry as logged, kept so a match can be inspected in full.
+	DER []byte `json:"-"`
 }
 
 // Watcher tails CT logs and emits certificates for one domain.
@@ -247,8 +250,9 @@ func (w *Watcher) process(l Log, entries []Entry) {
 		if !w.seen.first(string(c.RawIssuer) + "/" + c.SerialNumber.String()) {
 			continue
 		}
+		// The clone matters: e.DER points into the whole tile or batch, which would stay in memory.
 		w.emitMu.Lock()
-		w.Emit(Match{Log: l.Name, Index: e.Index, Precert: e.Precert, Certificate: cert})
+		w.Emit(Match{Log: l.Name, Index: e.Index, Precert: e.Precert, Certificate: cert, DER: slices.Clone(e.DER)})
 		w.emitMu.Unlock()
 	}
 }

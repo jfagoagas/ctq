@@ -28,6 +28,7 @@ type logListJSON struct {
 
 type logListItem struct {
 	Description      string                     `json:"description"`
+	LogID            string                     `json:"log_id"`
 	URL              string                     `json:"url"`
 	MonitoringURL    string                     `json:"monitoring_url"`
 	State            map[string]json.RawMessage `json:"state"`

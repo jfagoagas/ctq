@@ -28,6 +28,9 @@ import (
 type Backend struct {
 	Search func(ctx context.Context, domain, source string, warn io.Writer) ([]ct.Certificate, error)
 	Watch  func(ctx context.Context, domain string, h WatchHooks) error
+	// Inspect parses one certificate in full. der is the certificate when the row
+	// carries it (Live); otherwise ref is its crt.sh id or SHA-256, to download it.
+	Inspect func(ctx context.Context, ref string, der []byte, warn io.Writer) (ct.Details, error)
 }
 
 type WatchHooks struct {
@@ -171,6 +174,10 @@ type Model struct {
 	matches chan matchMsg
 	snap    snapshot
 
+	cert      certView
+	certGen   int // bumped per opened certificate, so a slow download can't land in another one
+	certCache map[string]ct.Details
+
 	sel         selection
 	lastClick   point // where and when the last click landed, to tell a double click
 	lastClickAt time.Time
@@ -209,6 +216,7 @@ func New(ctx context.Context, o Options) *Model {
 		source:     src,
 		liveWanted: o.Watch,
 		cache:      newSearchCache(o.CacheTTL),
+		certCache:  map[string]ct.Details{},
 		sink:       newSink(),
 		matches:    make(chan matchMsg, 256),
 		clipboard:  clipboard.WriteAll,
@@ -392,6 +400,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.sel = selection{} // its cells are somewhere else now
 		m.layout()
+		if m.cert.open {
+			m.buildCertLines()
+		}
 		return m, nil
 
 	case tea.KeyPressMsg: // KeyMsg also matches releases
@@ -446,6 +457,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refresh()
 		return m, waitMatch(m.matches)
 
+	case certDoneMsg:
+		m.certDone(msg)
+		return m, nil
+
 	case watchDoneMsg:
 		if msg.gen == m.watchGen {
 			m.watching = false
@@ -484,6 +499,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "ctrl+c":
 			return m, m.copyText(text)
 		}
+	}
+
+	if m.cert.open {
+		return m.handleCertKey(msg)
 	}
 
 	if m.editingDomain {
@@ -572,6 +591,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "y":
 		return m, m.copyText(m.rowText())
+	case "c":
+		return m, m.openCert()
 	case "d":
 		return m, m.openDomainPrompt()
 	case "r":

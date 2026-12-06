@@ -180,6 +180,16 @@ func (m *Model) handleRelease() tea.Cmd {
 // handleWheel scrolls the table. With the mouse captured, the terminal no longer
 // turns the wheel into arrow keys.
 func (m *Model) handleWheel(msg tea.MouseWheelMsg) {
+	if m.cert.open {
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.scrollCert(-wheelStride)
+		case tea.MouseWheelDown:
+			m.scrollCert(wheelStride)
+		}
+		m.sel = selection{} // the lines under it moved
+		return
+	}
 	if len(m.rows) == 0 {
 		return
 	}
@@ -242,7 +252,7 @@ func (m *Model) rowText() string {
 // the domain prompt: a pasted domain is the likely intent, and enter still confirms it.
 func (m *Model) handlePaste(msg tea.PasteMsg) tea.Cmd {
 	msg.Content = strings.TrimSpace(msg.Content)
-	if msg.Content == "" {
+	if msg.Content == "" || m.cert.open {
 		return nil
 	}
 	var focus tea.Cmd

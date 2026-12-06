@@ -102,6 +102,7 @@ A log that fails a poll shows as `retrying` and is retried on the next poll. Aft
 | `↑` `↓` | move |
 | `/` | filter the current tab: names, issuers, logs or search events (`esc` clears) |
 | `enter` | show details for the selected row |
+| `c` | show the whole certificate of the selected row (History, Live): every SAN, fingerprints, key, extensions and SCTs. Arrows, `pgup`/`pgdn`, `g`/`G` and the wheel scroll, `y` copies the PEM, `esc` goes back |
 | `y` | copy the selected row in full: its names one per line (History, Live), the name (Names), the log URL (Logs) or the message (Sources) |
 | `o` | change the sort order (Names tab) |
 | `r` | search again |
@@ -121,11 +122,12 @@ The TUI captures the mouse for this, so the terminal's own selection needs a mod
 
 ## CLI
 
-The TUI is built on two commands you can also run on their own:
+The TUI is built on these commands, which you can also run on their own:
 
 ```
 ctq search [flags] <domain>   certificates already logged (crt.sh, Cert Spotter)
 ctq watch  [flags] <domain>   new certificates, tailed directly from all CT logs
+ctq cert   [flags] <cert>     one certificate in full
 ```
 
 The domain covers its subdomains by default. Pass `-exact` to match only the domain itself. Wildcard input such as `*.example.com` is treated as `example.com`.
@@ -172,6 +174,26 @@ Each match prints one line with the time, entry type (`cert` or `precert`), issu
 | `-v` | `false` | print progress and lag per log to stderr |
 
 Without `-state`, `watch` starts at the current end of each log and only reports certificates logged after it starts. If `-v` shows lag growing, raise `-workers`.
+
+### cert
+
+```sh
+ctq cert 987119772                      # a crt.sh id
+ctq cert 9250711c54de…7047eb8           # a SHA-256 fingerprint, with or without colons
+ctq cert server.pem                     # a PEM or DER file
+openssl s_client -connect example.com:443 </dev/null | ctq cert -
+ctq cert -o json 987119772 | jq .dns_names
+```
+
+`search` and `watch` show the names inside the domain you asked for. `cert` shows the whole certificate: subject, issuer, serial, validity, SHA-256 of the certificate and of its public key, key and signature algorithms, every SAN (DNS, IP, email, URI), key usages, policies with the validation level (DV, OV, IV, EV), OCSP, CRL and CA issuer URLs, and the embedded SCTs with the log that signed each one.
+
+An id or a fingerprint is downloaded from crt.sh. The `sha256` field of a Cert Spotter row in `search -o json` is a fingerprint you can pass here.
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `-o` | `text` | `text`, `json` or `pem` |
+| `-timeout` | `30s` | per-request timeout |
+| `-no-logs` | `false` | show SCT logs by ID instead of downloading the CT log list for their names |
 
 ## Using ctq with AI agents
 
@@ -234,6 +256,9 @@ So `ctq` uses two kinds of sources:
 - `crtsh-db` needs outbound access to port 5432. On networks that block it, `auto` falls back after one retry.
 - `crtsh-db` skips certificates that Go's X.509 parser rejects (some malformed certificates from public CAs), and says how many in a warning.
 - Cert Spotter doesn't return expired certificates, so `-expired` only works with the crt.sh sources.
+- The certificate view opens Live rows and History rows from `crtsh-db` and `certspotter` with no download: those sources send the certificate with the search (the newest 64 MiB of them are kept). Rows from the `crtsh` JSON API, rows past that budget and `ctq cert <id | sha256>` download from crt.sh, which often takes tens of seconds, answers 502 under load and doesn't hold every certificate Cert Spotter lists.
+- `ctq cert` can't show certificates that Go's X.509 parser rejects.
+- SCTs from logs that Chrome's log list no longer carries (old, long-retired logs) are shown by log ID.
 - Duplicate detection in `watch` keeps a bounded set of recent certificates, so a rare duplicate can get through on a long run.
 
 ## Related projects

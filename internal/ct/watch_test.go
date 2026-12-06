@@ -86,6 +86,10 @@ func testWatcherMatchesAndDedups(t *testing.T, logs map[string]*fakeLog) {
 	names := map[string]bool{}
 	for _, m := range got {
 		names[m.DNSNames[0]] = true
+		// The match keeps the whole certificate, which still has the SAN the row drops.
+		if d, err := Inspect(m.DER); err != nil || len(d.DNSNames) < len(m.DNSNames) {
+			t.Errorf("match DER: %v, names %v", err, d.DNSNames)
+		}
 		if len(m.DNSNames) != 1 {
 			t.Errorf("out-of-scope SAN leaked: %v", m.DNSNames)
 		}

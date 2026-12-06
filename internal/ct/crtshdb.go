@@ -347,6 +347,7 @@ type dbCert struct {
 	issuer              string
 	names               []string // SANs and subject CN, unscoped
 	notBefore, notAfter time.Time
+	der                 []byte // nil for rows read by crt.sh's parser
 }
 
 // dbKey identifies a certificate across rows: a precertificate and its final
@@ -373,6 +374,7 @@ func parseDBRows(ctx context.Context, rows []dbRow) (certs []dbCert, failed []in
 			names:     slices.Concat(x.DNSNames, []string{x.Subject.CommonName}),
 			notBefore: x.NotBefore,
 			notAfter:  x.NotAfter,
+			der:       r.der,
 		})
 	}
 	return certs, failed
@@ -473,7 +475,19 @@ func scopeDBCerts(rows []dbCert, domain string, subdomains, includeExpired bool,
 		if !includeExpired && c.Expired(now) {
 			continue
 		}
+		c.DER = r.der
 		certs = append(certs, c)
+	}
+	// Newest first, so a domain past the budget keeps the certificates people open.
+	kept := 0
+	for i := len(certs) - 1; i >= 0; i-- {
+		if kept += len(certs[i].DER); kept > crtshDBKeepBytes {
+			certs[i].DER = nil
+		}
 	}
 	return certs
 }
+
+// crtshDBKeepBytes caps the DER a finished search keeps for the certificate view.
+// Past it the oldest rows lose theirs and are downloaded from crt.sh when opened.
+var crtshDBKeepBytes = 64 << 20 // tests lower it

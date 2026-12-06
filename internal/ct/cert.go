@@ -23,6 +23,11 @@ type Certificate struct {
 	DNSNames  []string  `json:"dns_names"`
 	NotBefore time.Time `json:"not_before"`
 	NotAfter  time.Time `json:"not_after"`
+	// SHA256 is the certificate's fingerprint, for sources that give one (Cert Spotter).
+	SHA256 string `json:"sha256,omitempty"`
+	// DER is the certificate itself, for sources that already hold it (the crt.sh
+	// database). With it the certificate view needs no download.
+	DER []byte `json:"-"`
 }
 
 func (c Certificate) Expired(now time.Time) bool { return c.NotAfter.Before(now) }
