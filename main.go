@@ -536,21 +536,26 @@ func (i *inspector) load(ctx context.Context, arg string) ([]byte, error) {
 	f, err := os.Open(arg) //nolint:gosec // G304: the path is the user's own argument, and reading it is the command
 	if err == nil {
 		defer f.Close()
+		// Said here because reading a directory fails with a different message on each OS.
+		if st, err := f.Stat(); err == nil && st.IsDir() {
+			return nil, fmt.Errorf("%s is a directory", arg)
+		}
 		data, err := io.ReadAll(io.LimitReader(f, maxCertInput))
 		if err != nil {
 			return nil, err
 		}
 		return ct.DecodeCertificate(data)
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
 	// openssl prints fingerprints as AA:BB:…
 	ref := strings.ToLower(strings.ReplaceAll(arg, ":", ""))
-	if !ct.IsCrtShRef(ref) {
+	switch {
+	case ct.IsCrtShRef(ref):
+		// Whatever the open error was: Windows rejects a name with colons instead of not finding it.
+		return i.fetch(ctx, ref)
+	case errors.Is(err, os.ErrNotExist):
 		return nil, usageErrorf("%q is not a file, a crt.sh id or a SHA-256 fingerprint", arg)
 	}
-	return i.fetch(ctx, ref)
+	return nil, err
 }
 
 // maxCertInput caps a certificate read from a file or stdin. Real ones are a few KiB.

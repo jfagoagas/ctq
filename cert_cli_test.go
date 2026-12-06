@@ -131,7 +131,8 @@ func TestCertFromFileAndStdin(t *testing.T) {
 
 	// DER in, PEM out, and that PEM back in through stdin gives the same certificate.
 	code, pemOut, stderr := runCLI(t, "cert", "-o", "pem", derPath)
-	if code != 0 || stderr != "" || !bytes.Equal(bytes.TrimSpace([]byte(pemOut)), bytes.TrimSpace(pemBytes)) {
+	// Compared as DER: a Windows checkout gives the fixture CRLF line endings.
+	if out, _ := pem.Decode([]byte(pemOut)); code != 0 || stderr != "" || out == nil || !bytes.Equal(out.Bytes, block.Bytes) {
 		t.Fatalf("pem: exit %d, stderr %q, output\n%s", code, stderr, pemOut)
 	}
 	orig := stdin
