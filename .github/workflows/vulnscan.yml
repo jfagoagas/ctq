@@ -56,7 +56,7 @@ jobs:
           CGO_ENABLED: "0"
         run: go build -trimpath -o "ctq-$GOOS" .
 
-      - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         id: syft
         with:
           syft-version: v1.54.0
@@ -68,7 +68,7 @@ jobs:
         # Same format as the release SBOMs, so results are comparable.
         run: '"$SYFT" "ctq-$GOOS" --output "spdx-json@2.3=sbom-$GOOS.json"'
 
-      - uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+      - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         id: grype
         with:
           sbom: sbom-${{ matrix.goos }}.json
@@ -90,7 +90,7 @@ jobs:
           !cancelled() && steps.grype.outputs.sarif != '' &&
           (github.event_name != 'pull_request' ||
            github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ steps.grype.outputs.sarif }}
           category: grype-${{ matrix.goos }}
@@ -116,7 +116,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "found=true" >> "$GITHUB_OUTPUT"
 
-      - uses: anchore/scan-action/download-grype@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+      - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         if: steps.sboms.outputs.found == 'true'
         id: grype
         with:
