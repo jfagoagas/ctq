@@ -72,12 +72,18 @@ changelog:
 release:
   # v1.2.3-rc.1 and similar are published as pre-releases.
   prerelease: auto
+  # One OpenVEX document per archive ({{ .ArtifactName }}.openvex.json), written
+  # by release.yml before GoReleaser runs: which known vulnerabilities ctq can't
+  # reach. Uploaded here because releases are immutable once published.
+  extra_files:
+    - glob: "{{ .Env.VEX_DIR }}/*.openvex.json"
   footer: |
     ## Verify
 
-    Every archive has a signed SLSA build provenance attestation and an SBOM attestation:
+    Every archive has a signed SLSA build provenance attestation, an SBOM attestation and a VEX attestation:
 
     ```sh
     gh attestation verify ctq_{{ .Version }}_linux_amd64.tar.gz --repo {{ .Env.GITHUB_REPOSITORY }}
     gh attestation verify ctq_{{ .Version }}_linux_amd64.tar.gz --repo {{ .Env.GITHUB_REPOSITORY }} --predicate-type https://spdx.dev/Document/v2.3
+    gh attestation verify ctq_{{ .Version }}_linux_amd64.tar.gz --repo {{ .Env.GITHUB_REPOSITORY }} --predicate-type https://openvex.dev/ns/v0.2.0
     ```

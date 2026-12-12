@@ -2,13 +2,16 @@ name: vulnscan
 
 # syft inventories what's in the binary (Go stdlib version + every module from
 # the embedded build info); grype matches that SBOM against vulnerability data.
+# govulncheck adds a VEX document (OpenVEX): for each known vulnerability, can
+# ctq reach the vulnerable code? grype drops the ones it can't (not_affected).
 #
 # - Called from ci.yml (every push and PR) and release.yml (gate before
-#   publishing): build the binary, generate the SBOM, fail on fixable high or
-#   critical vulnerabilities.
-# - Weekly schedule: rescan the SBOMs attached to the latest release, to catch
-#   vulnerabilities disclosed after it shipped. A failure here means "cut a
-#   patch release", and GitHub emails the failure.
+#   publishing): build the binary, generate the SBOM and the VEX document, fail
+#   on fixable high or critical vulnerabilities that ctq can reach.
+# - Weekly schedule: rescan the SBOMs attached to the latest release, with the
+#   VEX documents published next to them, to catch vulnerabilities disclosed
+#   after it shipped. A failure here means "cut a patch release", and GitHub
+#   emails the failure.
 
 on:
   workflow_call:
@@ -68,10 +71,20 @@ jobs:
         # Same format as the release SBOMs, so results are comparable.
         run: '"$SYFT" "ctq-$GOOS" --output "spdx-json@2.3=sbom-$GOOS.json"'
 
+      - name: Generate VEX
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: amd64
+        # Same source, toolchain and platform as the binary above.
+        run: .github/scripts/openvex.sh "ctq-$GOOS.openvex.json"
+
       - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         id: grype
         with:
           sbom: sbom-${{ matrix.goos }}.json
+          # Findings that govulncheck proved unreachable are dropped, here and
+          # in code scanning. Reachable or unknown ones stay.
+          vex: ctq-${{ matrix.goos }}.openvex.json
           grype-version: v0.120.0
           # Gate on what you can act on: high or critical with a fix available.
           # Everything else still shows up in code scanning as a warning.
@@ -112,7 +125,10 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.sbom.json' --dir sboms
+          # Releases cut before VEX was added have no *.openvex.json: those
+          # SBOMs are scanned without one.
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.sbom.json' --pattern '*.openvex.json' --dir sboms
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "found=true" >> "$GITHUB_OUTPUT"
 
@@ -137,9 +153,16 @@ jobs:
           for sbom in sboms/*.sbom.json; do
             name=$(basename "$sbom" .sbom.json)
             echo "::group::$name"
+            # The VEX document is from release day: it clears what was proven
+            # unreachable then. A vulnerability disclosed later has no
+            # statement, so it is reported.
+            vex=()
+            if [ -f "sboms/$name.openvex.json" ]; then
+              vex=(--vex "sboms/$name.openvex.json")
+            fi
             # Table to the log and the job summary; a non-zero exit means a
             # fixable high/critical vulnerability shipped in this release.
-            if ! "$GRYPE" "sbom:$sbom" --only-fixed --fail-on high --output table > report.txt; then
+            if ! "$GRYPE" "sbom:$sbom" "${vex[@]}" --only-fixed --fail-on high --output table > report.txt; then
               status=1
             fi
             cat report.txt

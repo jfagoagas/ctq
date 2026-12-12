@@ -20,7 +20,7 @@ ctq needs Go 1.26 to build. Older Go versions (1.21+) download that toolchain au
 
 ### Verify a release
 
-Every archive in a release has a signed [SLSA build provenance](https://slsa.dev/) attestation and an SPDX SBOM attestation, both created by the release workflow. To check that a download was built from this repository by that workflow:
+Every archive in a release has a signed [SLSA build provenance](https://slsa.dev/) attestation, an SPDX SBOM attestation and an [OpenVEX](https://openvex.dev/) attestation, all created by the release workflow. To check that a download was built from this repository by that workflow:
 
 ```sh
 gh attestation verify ctq_<version>_linux_amd64.tar.gz --repo jfagoagas/ctq
@@ -32,7 +32,15 @@ Add `--predicate-type https://spdx.dev/Document/v2.3` to verify the SBOM attesta
 grype sbom:ctq_<version>_linux_amd64.tar.gz.sbom.json
 ```
 
-Releases are gated on the same scan: nothing is published while a fixable high or critical vulnerability is known in the Go toolchain or a dependency. The latest release's SBOMs are rescanned every week.
+A scanner flags every vulnerable module, including the ones whose vulnerable code ctq never calls. Each archive also has a VEX document (`*.openvex.json`) that lists the known vulnerabilities ctq can't reach on that platform, as worked out by [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) when the release was built. Pass it to grype to leave those out (verify it first with `--predicate-type https://openvex.dev/ns/v0.2.0`):
+
+```sh
+grype sbom:ctq_<version>_linux_amd64.tar.gz.sbom.json --vex ctq_<version>_linux_amd64.tar.gz.openvex.json
+```
+
+The VEX document only describes ctq: its statements are about each module as ctq uses it, so don't apply it to another program. It covers the vulnerabilities known on release day. One disclosed later has no statement and is reported.
+
+Releases are gated on the same scan: nothing is published while a fixable high or critical vulnerability that ctq can reach is known in the Go toolchain or a dependency. The latest release's SBOMs are rescanned every week.
 
 Or from source:
 
@@ -295,15 +303,16 @@ vhs docs/screenshots/screenshots.tape
 vhs docs/screenshots/demo.tape
 ```
 
-CI also validates the release config, audits the workflows with [zizmor](https://docs.zizmor.sh/), and scans each platform's binary with [syft](https://github.com/anchore/syft) and [grype](https://github.com/anchore/grype). To run the same checks locally:
+CI also validates the release config, audits the workflows with [zizmor](https://docs.zizmor.sh/), and scans each platform's binary with [syft](https://github.com/anchore/syft) and [grype](https://github.com/anchore/grype), using a VEX document from govulncheck to drop the findings ctq can't reach. To run the same checks locally:
 
 ```sh
 goreleaser check
 zizmor --persona auditor .github/
 grype dir:.   # dependencies only; CI scans the built binary, which adds the Go stdlib
+GOOS=linux GOARCH=amd64 .github/scripts/openvex.sh ctq.openvex.json   # the VEX document CI passes to grype --vex
 ```
 
-To accept a grype finding that doesn't apply to ctq, add it to `.grype.yaml` with a reason.
+To accept a grype finding that govulncheck can't clear and that doesn't apply to ctq, add it to `.grype.yaml` with a reason.
 
 Releases are cut by pushing a `v*` tag; `.github/workflows/release.yml` does the rest.
 
