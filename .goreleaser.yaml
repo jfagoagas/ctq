@@ -59,6 +59,12 @@ sboms:
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+  # Archives and SBOMs are listed by default. The VEX documents are not: they
+  # come in through release.extra_files. A VEX document hides findings from a
+  # scanner, so list them here too, and the attested checksums.txt vouches for
+  # every file in the release.
+  extra_files:
+    - glob: "{{ .Env.VEX_DIR }}/*.openvex.json"
 
 changelog:
   sort: asc
@@ -80,10 +86,21 @@ release:
   footer: |
     ## Verify
 
-    Every archive has a signed SLSA build provenance attestation, an SBOM attestation and a VEX attestation:
+    Every archive has a signed SLSA build provenance attestation, an SBOM attestation and a VEX attestation. Check that a download was built from this tag by the release workflow:
 
     ```sh
-    gh attestation verify ctq_{{ .Version }}_linux_amd64.tar.gz --repo {{ .Env.GITHUB_REPOSITORY }}
-    gh attestation verify ctq_{{ .Version }}_linux_amd64.tar.gz --repo {{ .Env.GITHUB_REPOSITORY }} --predicate-type https://spdx.dev/Document/v2.3
-    gh attestation verify ctq_{{ .Version }}_linux_amd64.tar.gz --repo {{ .Env.GITHUB_REPOSITORY }} --predicate-type https://openvex.dev/ns/v0.2.0
+    gh attestation verify ctq_{{ .Version }}_linux_amd64.tar.gz --repo {{ .Env.GITHUB_REPOSITORY }} \
+      --signer-workflow {{ .Env.GITHUB_REPOSITORY }}/.github/workflows/release.yml \
+      --source-ref refs/tags/{{ .Tag }}
+    ```
+
+    Add `--predicate-type https://spdx.dev/Document/v2.3` for the SBOM attestation, or `--predicate-type https://openvex.dev/ns/v0.2.0` for the VEX attestation.
+
+    Those commands check the archive, not the `*.sbom.json` and `*.openvex.json` files next to it. `checksums.txt` lists every file in the release and has its own provenance attestation, so verify it and then check the files you downloaded against it:
+
+    ```sh
+    gh attestation verify checksums.txt --repo {{ .Env.GITHUB_REPOSITORY }} \
+      --signer-workflow {{ .Env.GITHUB_REPOSITORY }}/.github/workflows/release.yml \
+      --source-ref refs/tags/{{ .Tag }}
+    sha256sum --check --ignore-missing checksums.txt
     ```
