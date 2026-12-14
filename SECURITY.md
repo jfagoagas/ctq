@@ -30,4 +30,4 @@ Out of scope, please report these to their owners:
 
 ## Verifying releases
 
-Every release archive has a signed SLSA build provenance attestation and an SBOM attestation. See [Verify a release](README.md#verify-a-release) for the commands.
+Every release archive has a signed SLSA build provenance attestation, an SBOM attestation and a VEX attestation. See [Verify a release](README.md#verify-a-release) for the commands.

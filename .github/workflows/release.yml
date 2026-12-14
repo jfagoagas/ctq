@@ -5,7 +5,9 @@ name: release
 # plus a per-platform SBOM and VEX document.
 #
 # Verify a download with:
-#   gh attestation verify ctq_<version>_linux_amd64.tar.gz --repo jfagoagas/ctq
+#   gh attestation verify ctq_<version>_linux_amd64.tar.gz --repo jfagoagas/ctq \
+#     --signer-workflow jfagoagas/ctq/.github/workflows/release.yml \
+#     --source-ref refs/tags/v<version>
 
 on:
   push:

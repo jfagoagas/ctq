@@ -20,19 +20,36 @@ ctq needs Go 1.26 to build. Older Go versions (1.21+) download that toolchain au
 
 ### Verify a release
 
-Every archive in a release has a signed [SLSA build provenance](https://slsa.dev/) attestation, an SPDX SBOM attestation and an [OpenVEX](https://openvex.dev/) attestation, all created by the release workflow. To check that a download was built from this repository by that workflow:
+Every archive in a release has a signed [SLSA build provenance](https://slsa.dev/) attestation, an SPDX SBOM attestation and an [OpenVEX](https://openvex.dev/) attestation, all created by the release workflow. To check that a download was built from the release tag by that workflow:
 
 ```sh
-gh attestation verify ctq_<version>_linux_amd64.tar.gz --repo jfagoagas/ctq
+gh attestation verify ctq_<version>_linux_amd64.tar.gz --repo jfagoagas/ctq \
+  --signer-workflow jfagoagas/ctq/.github/workflows/release.yml \
+  --source-ref refs/tags/v<version>
 ```
 
-Add `--predicate-type https://spdx.dev/Document/v2.3` to verify the SBOM attestation instead. The SBOM itself is attached to the release next to each archive (`*.sbom.json`), so you can scan a release for known vulnerabilities without running it:
+`--repo` alone accepts an attestation signed by any workflow in the repository. `--signer-workflow` and `--source-ref` narrow that to the release workflow running on that tag.
+
+Add `--predicate-type https://spdx.dev/Document/v2.3` to verify the SBOM attestation instead, or `--predicate-type https://openvex.dev/ns/v0.2.0` for the VEX attestation.
+
+Those commands check the archive. They don't check the `*.sbom.json` and `*.openvex.json` files attached to the release next to it. `checksums.txt` lists every file in the release and has its own provenance attestation, so verify it and then check the files you downloaded against it:
+
+```sh
+gh attestation verify checksums.txt --repo jfagoagas/ctq \
+  --signer-workflow jfagoagas/ctq/.github/workflows/release.yml \
+  --source-ref refs/tags/v<version>
+sha256sum --check --ignore-missing checksums.txt   # macOS: shasum -a 256 --check --ignore-missing checksums.txt
+```
+
+Each file you downloaded must show up as `OK` in the output. A file that `checksums.txt` doesn't list is skipped without an error, and releases up to v0.2.0 have no VEX documents.
+
+With the SBOM verified, you can scan a release for known vulnerabilities without running it:
 
 ```sh
 grype sbom:ctq_<version>_linux_amd64.tar.gz.sbom.json
 ```
 
-A scanner flags every vulnerable module, including the ones whose vulnerable code ctq never calls. Each archive also has a VEX document (`*.openvex.json`) that lists the known vulnerabilities ctq can't reach on that platform, as worked out by [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) when the release was built. Pass it to grype to leave those out (verify it first with `--predicate-type https://openvex.dev/ns/v0.2.0`):
+A scanner flags every vulnerable module, including the ones whose vulnerable code ctq never calls. Each archive also has a VEX document (`*.openvex.json`) that lists the known vulnerabilities ctq can't reach on that platform, as worked out by [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) when the release was built. Pass it to grype to leave those out (check it against `checksums.txt` first, as above: a VEX document hides findings):
 
 ```sh
 grype sbom:ctq_<version>_linux_amd64.tar.gz.sbom.json --vex ctq_<version>_linux_amd64.tar.gz.openvex.json
