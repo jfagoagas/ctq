@@ -8,6 +8,23 @@ on:
 # No token permissions by default. Each job asks for exactly what it needs.
 permissions: {}
 
+# Hosts the jobs may call. harden-runner (first step of every job) blocks the
+# rest. Each job allows the groups it needs, plus its own hosts. The lists are
+# what the jobs called in audit mode; a new tool or download host has to be
+# added here or in the job, or the job fails.
+env:
+  # Checkout, action and tool downloads, API calls, log and result upload.
+  EGRESS_GITHUB: >-
+    api.github.com:443
+    github.com:443
+    raw.githubusercontent.com:443
+    release-assets.githubusercontent.com:443
+    results-receiver.actions.githubusercontent.com:443
+  # Go toolchain and module downloads, and their checksums.
+  EGRESS_GO: >-
+    proxy.golang.org:443
+    sum.golang.org:443
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -25,10 +42,8 @@ jobs:
     steps:
       # First step of every job: harden-runner only sees what runs after it.
       # Block mode drops every outbound connection that is not in the job's
-      # allowed-endpoints. Each list is what that job called in audit mode, plus
-      # the hosts a cold Go cache needs. A new tool or download host has to be
-      # added to the list, or the job fails.
-      # This job calls nothing, so its list is empty.
+      # allowed-endpoints (see env at the top). This job calls nothing, so it
+      # has no list.
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
@@ -58,14 +73,9 @@ jobs:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: ${{ runner.os == 'Linux' && 'block' || 'audit' }}
-          allowed-endpoints: >
-            api.github.com:443
-            github.com:443
-            proxy.golang.org:443
-            raw.githubusercontent.com:443
-            release-assets.githubusercontent.com:443
-            results-receiver.actions.githubusercontent.com:443
-            sum.golang.org:443
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
+            ${{ env.EGRESS_GO }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -96,14 +106,9 @@ jobs:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
-          allowed-endpoints: >
-            api.github.com:443
-            github.com:443
-            proxy.golang.org:443
-            raw.githubusercontent.com:443
-            release-assets.githubusercontent.com:443
-            results-receiver.actions.githubusercontent.com:443
-            sum.golang.org:443
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
+            ${{ env.EGRESS_GO }}
             vuln.go.dev:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,14 +129,9 @@ jobs:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
-          allowed-endpoints: >
-            api.github.com:443
-            github.com:443
-            proxy.golang.org:443
-            raw.githubusercontent.com:443
-            release-assets.githubusercontent.com:443
-            results-receiver.actions.githubusercontent.com:443
-            sum.golang.org:443
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
+            ${{ env.EGRESS_GO }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -155,11 +155,10 @@ jobs:
         with:
           egress-policy: block
           # ghcr.io and pkg-containers: the trufflehog image pull.
-          allowed-endpoints: >
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
             ghcr.io:443
-            github.com:443
             pkg-containers.githubusercontent.com:443
-            results-receiver.actions.githubusercontent.com:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the scanned range needs both ends
@@ -180,10 +179,7 @@ jobs:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
-          allowed-endpoints: >
-            github.com:443
-            release-assets.githubusercontent.com:443
-            results-receiver.actions.githubusercontent.com:443
+          allowed-endpoints: ${{ env.EGRESS_GITHUB }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -213,12 +209,10 @@ jobs:
         with:
           egress-policy: block
           # pypi.org and files.pythonhosted.org: the action installs zizmor.
-          allowed-endpoints: >
-            api.github.com:443
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
             files.pythonhosted.org:443
-            github.com:443
             pypi.org:443
-            results-receiver.actions.githubusercontent.com:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
