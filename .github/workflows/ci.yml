@@ -8,6 +8,32 @@ on:
 # No token permissions by default. Each job asks for exactly what it needs.
 permissions: {}
 
+# Hosts the jobs may call. harden-runner (first step of every job) blocks the
+# rest. Each job allows the groups it needs. The lists are what the jobs called
+# in audit mode; a new tool or download host has to be added here, or the job
+# fails.
+env:
+  # Checkout, action and tool downloads, API calls, log and result upload.
+  EGRESS_GITHUB: >-
+    api.github.com:443
+    github.com:443
+    raw.githubusercontent.com:443
+    release-assets.githubusercontent.com:443
+    results-receiver.actions.githubusercontent.com:443
+  # Go toolchain and module downloads, their checksums, and govulncheck's data.
+  EGRESS_GO: >-
+    proxy.golang.org:443
+    sum.golang.org:443
+    vuln.go.dev:443
+  # The zizmor action installs zizmor from PyPI.
+  EGRESS_PYPI: >-
+    files.pythonhosted.org:443
+    pypi.org:443
+  # The trufflehog action pulls its image from the GitHub container registry.
+  EGRESS_GHCR: >-
+    ghcr.io:443
+    pkg-containers.githubusercontent.com:443
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -23,6 +49,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
+      # First step of every job: harden-runner only sees what runs after it.
+      # Block mode drops every outbound connection that is not in the job's
+      # allowed-endpoints (see env at the top). This job calls nothing, so it
+      # has no list.
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
       - name: All OS test jobs passed
         env:
           RESULT: ${{ needs.test-os.result }}
@@ -44,6 +77,14 @@ jobs:
         shell: bash # same syntax on Windows (Git Bash)
     steps:
       # Actions are pinned to commit SHAs. Tags can be moved; SHAs can't.
+      # harden-runner only blocks on Linux: macOS and Windows stay in audit,
+      # where allowed-endpoints is ignored.
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: ${{ runner.os == 'Linux' && 'block' || 'audit' }}
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
+            ${{ env.EGRESS_GO }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -71,6 +112,12 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
+            ${{ env.EGRESS_GO }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -87,6 +134,12 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
+            ${{ env.EGRESS_GO }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -106,6 +159,12 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
+            ${{ env.EGRESS_GHCR }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the scanned range needs both ends
@@ -123,6 +182,10 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: ${{ env.EGRESS_GITHUB }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -148,6 +211,12 @@ jobs:
       contents: read
       security-events: write # upload findings to code scanning (Security tab)
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
+            ${{ env.EGRESS_PYPI }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

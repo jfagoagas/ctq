@@ -21,6 +21,29 @@ on:
 
 permissions: {}
 
+# Hosts the jobs may call. harden-runner (first step of every job) blocks the
+# rest. Each job allows the groups it needs. The lists are what the jobs called
+# in audit mode; a new tool or download host has to be added here, or the job
+# fails. A called workflow doesn't inherit the caller's env, so the groups
+# shared with ci.yml are repeated: keep them in sync.
+env:
+  # Checkout, action and tool downloads, API calls, log and result upload.
+  EGRESS_GITHUB: >-
+    api.github.com:443
+    github.com:443
+    raw.githubusercontent.com:443
+    release-assets.githubusercontent.com:443
+    results-receiver.actions.githubusercontent.com:443
+  # Go toolchain and module downloads, their checksums, and govulncheck's data.
+  EGRESS_GO: >-
+    proxy.golang.org:443
+    sum.golang.org:443
+    vuln.go.dev:443
+  # grype's vulnerability database and the syft/grype update check.
+  EGRESS_ANCHORE: >-
+    grype.anchore.io:443
+    toolbox-data.anchore.io:443
+
 # In a called workflow github.workflow is the caller's name, so CI and the
 # release gate get separate groups. Never cancel: a cancelled gate fails the release.
 concurrency:
@@ -43,6 +66,16 @@ jobs:
         goos: [linux, darwin, windows]
     steps:
       # Actions are pinned to commit SHAs. Tags can be moved; SHAs can't.
+      # First step of every job: harden-runner only sees what runs after it.
+      # Block mode drops every outbound connection that is not in the job's
+      # allowed-endpoints (see env at the top).
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
+            ${{ env.EGRESS_GO }}
+            ${{ env.EGRESS_ANCHORE }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -115,6 +148,12 @@ jobs:
     permissions:
       contents: read # download release assets
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            ${{ env.EGRESS_GITHUB }}
+            ${{ env.EGRESS_ANCHORE }}
       - name: Download release SBOMs
         id: sboms
         env:

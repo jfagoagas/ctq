@@ -42,6 +42,13 @@ jobs:
       attestations: write # store the attestations on the repo
     steps:
       # Actions are pinned to commit SHAs. Tags can be moved; SHAs can't.
+      # First step of every job: harden-runner only sees what runs after it.
+      # Audit mode records outbound connections, file writes and process
+      # activity without blocking anything. Move a job to egress-policy: block
+      # with allowed-endpoints once its baseline is known.
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full history for the changelog
@@ -127,6 +134,10 @@ jobs:
           - { os: windows, arch: amd64, ext: zip }
           - { os: windows, arch: arm64, ext: zip }
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
       # Download from the published release instead of passing workflow
       # artifacts: what gets attested is exactly what users download.
       - name: Download archive, SBOM and VEX
