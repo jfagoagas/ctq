@@ -9,9 +9,9 @@ on:
 permissions: {}
 
 # Hosts the jobs may call. harden-runner (first step of every job) blocks the
-# rest. Each job allows the groups it needs, plus its own hosts. The lists are
-# what the jobs called in audit mode; a new tool or download host has to be
-# added here or in the job, or the job fails.
+# rest. Each job allows the groups it needs. The lists are what the jobs called
+# in audit mode; a new tool or download host has to be added here, or the job
+# fails.
 env:
   # Checkout, action and tool downloads, API calls, log and result upload.
   EGRESS_GITHUB: >-
@@ -20,10 +20,19 @@ env:
     raw.githubusercontent.com:443
     release-assets.githubusercontent.com:443
     results-receiver.actions.githubusercontent.com:443
-  # Go toolchain and module downloads, and their checksums.
+  # Go toolchain and module downloads, their checksums, and govulncheck's data.
   EGRESS_GO: >-
     proxy.golang.org:443
     sum.golang.org:443
+    vuln.go.dev:443
+  # The zizmor action installs zizmor from PyPI.
+  EGRESS_PYPI: >-
+    files.pythonhosted.org:443
+    pypi.org:443
+  # The trufflehog action pulls its image from the GitHub container registry.
+  EGRESS_GHCR: >-
+    ghcr.io:443
+    pkg-containers.githubusercontent.com:443
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -109,7 +118,6 @@ jobs:
           allowed-endpoints: >-
             ${{ env.EGRESS_GITHUB }}
             ${{ env.EGRESS_GO }}
-            vuln.go.dev:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -154,11 +162,9 @@ jobs:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
-          # ghcr.io and pkg-containers: the trufflehog image pull.
           allowed-endpoints: >-
             ${{ env.EGRESS_GITHUB }}
-            ghcr.io:443
-            pkg-containers.githubusercontent.com:443
+            ${{ env.EGRESS_GHCR }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the scanned range needs both ends
@@ -208,11 +214,9 @@ jobs:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
-          # pypi.org and files.pythonhosted.org: the action installs zizmor.
           allowed-endpoints: >-
             ${{ env.EGRESS_GITHUB }}
-            files.pythonhosted.org:443
-            pypi.org:443
+            ${{ env.EGRESS_PYPI }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
