@@ -69,11 +69,12 @@ checksum:
 changelog:
   sort: asc
   filters:
+    # With or without a scope, such as "test(ct): ...".
     exclude:
-      - "^docs:"
-      - "^test:"
-      - "^chore:"
-      - "^ci:"
+      - '^docs(\(.+\))?:'
+      - '^test(\(.+\))?:'
+      - '^chore(\(.+\))?:'
+      - '^ci(\(.+\))?:'
 
 release:
   # v1.2.3-rc.1 and similar are published as pre-releases.
