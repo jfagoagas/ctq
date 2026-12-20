@@ -625,6 +625,14 @@ func TestFitColumns(t *testing.T) {
 	if specs[3].width != 30 {
 		t.Error("fitColumns must not modify the caller's specs")
 	}
+
+	// A shrink column already under the floor is left alone: narrowing must
+	// never make a column wider than it was.
+	short := []colSpec{{title: "NAME", width: 6, shrink: true}, {title: "A", width: 17}, {title: "B", width: 10}}
+	cols, _ = fitColumns(short, 30)
+	if cols[0].Width != 6 {
+		t.Errorf("short shrink column: width %d, want 6", cols[0].Width)
+	}
 }
 
 func TestBoxTitleInBorder(t *testing.T) {
