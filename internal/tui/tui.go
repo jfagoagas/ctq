@@ -992,7 +992,8 @@ func fitColumns(specs []colSpec, width int) (cols []table.Column, keep []int) {
 	// Still too wide: narrow the shrink columns, truncating their content.
 	for _, k := range keep {
 		if short := need() - spare(); short > 0 && specs[k].shrink {
-			specs[k].width = max(specs[k].width-short, minShrinkCol)
+			// Never wider than it was: a short column is already under the floor.
+			specs[k].width = max(specs[k].width-short, min(minShrinkCol, specs[k].width))
 		}
 	}
 	// A dropped flex column leaves spare width; give it to a shrink column.
