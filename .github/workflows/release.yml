@@ -41,20 +41,21 @@ jobs:
       id-token: write # Sigstore keyless signing of the attestations
       attestations: write # store the attestations on the repo
     steps:
-      # Actions are pinned to commit SHAs. Tags can be moved; SHAs can't.
+      # Actions are locked to a commit in .github/workflows/actions.lock. Tags can
+      # be moved; the locked commit cannot.
       # First step of every job: harden-runner only sees what runs after it.
       # Audit mode records outbound connections, file writes and process
       # activity without blocking anything. Move a job to egress-policy: block
       # with allowed-endpoints once its baseline is known.
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0 # full history for the changelog
           persist-credentials: false
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           # No module cache in a release: a cache written by another workflow
@@ -62,7 +63,7 @@ jobs:
           cache: false
 
       # GoReleaser shells out to syft for the SBOMs.
-      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - uses: anchore/sbom-action/download-syft@v0.24.4
         with:
           syft-version: v1.54.0
 
@@ -90,7 +91,7 @@ jobs:
               "$VEX_DIR/ctq_${version}_${os}_${arch}.${ext}.openvex.json"
           done
 
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+      - uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: v2.18.2
@@ -105,7 +106,7 @@ jobs:
       # SLSA build provenance: proves each archive was built from this commit by
       # this workflow. checksums.txt is attested too, so it can be trusted to
       # verify the rest.
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - uses: actions/attest-build-provenance@v4.2.2
         with:
           subject-path: |
             dist/*.tar.gz
@@ -134,7 +135,7 @@ jobs:
           - { os: windows, arch: amd64, ext: zip }
           - { os: windows, arch: arm64, ext: zip }
     steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: audit
 
@@ -161,7 +162,7 @@ jobs:
             echo "vex=$archive.openvex.json"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+      - uses: actions/attest-sbom@v4.1.0
         with:
           subject-path: ${{ steps.files.outputs.archive }}
           sbom-path: ${{ steps.files.outputs.sbom }}
@@ -169,7 +170,7 @@ jobs:
       # A VEX document hides findings from a scanner, so it is signed and bound
       # to its archive like the SBOM. The predicate type is the document's own
       # @context; the verify command in the release notes depends on it.
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - uses: actions/attest@v4.2.2
         with:
           subject-path: ${{ steps.files.outputs.archive }}
           predicate-type: https://openvex.dev/ns/v0.2.0

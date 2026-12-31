@@ -65,22 +65,23 @@ jobs:
         # package), so scan each. arm64 has the same modules as amd64.
         goos: [linux, darwin, windows]
     steps:
-      # Actions are pinned to commit SHAs. Tags can be moved; SHAs can't.
+      # Actions are locked to a commit in .github/workflows/actions.lock. Tags can
+      # be moved; the locked commit cannot.
       # First step of every job: harden-runner only sees what runs after it.
       # Block mode drops every outbound connection that is not in the job's
       # allowed-endpoints (see env at the top).
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >-
             ${{ env.EGRESS_GITHUB }}
             ${{ env.EGRESS_GO }}
             ${{ env.EGRESS_ANCHORE }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod # uses the toolchain directive: the Go that ships
           cache: false # this also gates releases; no cache from other runs
@@ -92,7 +93,7 @@ jobs:
           CGO_ENABLED: "0"
         run: go build -trimpath -o "ctq-$GOOS" .
 
-      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - uses: anchore/sbom-action/download-syft@v0.24.4
         id: syft
         with:
           syft-version: v1.54.0
@@ -111,7 +112,7 @@ jobs:
         # Same source, toolchain and platform as the binary above.
         run: .github/scripts/openvex.sh "ctq-$GOOS.openvex.json"
 
-      - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      - uses: anchore/scan-action@v7.4.3
         id: grype
         with:
           sbom: sbom-${{ matrix.goos }}.json
@@ -136,7 +137,7 @@ jobs:
           !cancelled() && steps.grype.outputs.sarif != '' &&
           (github.event_name != 'pull_request' ||
            github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        uses: github/codeql-action/upload-sarif@v4.39.7
         with:
           sarif_file: ${{ steps.grype.outputs.sarif }}
           category: grype-${{ matrix.goos }}
@@ -148,7 +149,7 @@ jobs:
     permissions:
       contents: read # download release assets
     steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >-
@@ -171,7 +172,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "found=true" >> "$GITHUB_OUTPUT"
 
-      - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      - uses: anchore/scan-action/download-grype@v7.4.3
         if: steps.sboms.outputs.found == 'true'
         id: grype
         with:

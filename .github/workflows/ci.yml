@@ -53,7 +53,7 @@ jobs:
       # Block mode drops every outbound connection that is not in the job's
       # allowed-endpoints (see env at the top). This job calls nothing, so it
       # has no list.
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
       - name: All OS test jobs passed
@@ -76,19 +76,20 @@ jobs:
       run:
         shell: bash # same syntax on Windows (Git Bash)
     steps:
-      # Actions are pinned to commit SHAs. Tags can be moved; SHAs can't.
+      # Actions are locked to a commit in .github/workflows/actions.lock. Tags can
+      # be moved; the locked commit cannot.
       # harden-runner only blocks on Linux: macOS and Windows stay in audit,
       # where allowed-endpoints is ignored.
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: ${{ runner.os == 'Linux' && 'block' || 'audit' }}
           allowed-endpoints: >-
             ${{ env.EGRESS_GITHUB }}
             ${{ env.EGRESS_GO }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
       # Formatting and module tidiness don't depend on the OS: check them once.
@@ -112,16 +113,16 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >-
             ${{ env.EGRESS_GITHUB }}
             ${{ env.EGRESS_GO }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
       # go run with an exact version: the repo's Actions policy doesn't allow
@@ -134,20 +135,20 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >-
             ${{ env.EGRESS_GITHUB }}
             ${{ env.EGRESS_GO }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
       # Also verifies .golangci.yml against the schema (verify: true by default).
-      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+      - uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v2.14.0
 
@@ -159,17 +160,17 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >-
             ${{ env.EGRESS_GITHUB }}
             ${{ env.EGRESS_GHCR }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0 # the scanned range needs both ends
           persist-credentials: false
-      - uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
+      - uses: trufflesecurity/trufflehog@v3.100.2
         with:
           # The action runs this image tag; the digest pins it like the SHA above.
           version: 3.98.1@sha256:7f1763b872981561538f5d67a4c8247144729dda8110dee83d60b942cd138432
@@ -182,14 +183,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: ${{ env.EGRESS_GITHUB }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+      - uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: v2.18.2
@@ -211,16 +212,16 @@ jobs:
       contents: read
       security-events: write # upload findings to code scanning (Security tab)
     steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+      - uses: step-security/harden-runner@v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >-
             ${{ env.EGRESS_GITHUB }}
             ${{ env.EGRESS_PYPI }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+      - uses: zizmorcore/zizmor-action@v0.9.2
         with:
           version: 1.30.1 # pinned: new rules shouldn't fail CI without a code change
           persona: auditor
