@@ -172,7 +172,8 @@ jobs:
           persist-credentials: false
       - uses: trufflesecurity/trufflehog@v3.100.2
         with:
-          # The action runs this image tag; the digest pins it like the SHA above.
+          # The action runs this image tag; the digest pins it, since the lockfile
+          # does not cover container images.
           version: 3.98.1@sha256:7f1763b872981561538f5d67a4c8247144729dda8110dee83d60b942cd138432
           extra_args: --results=verified,unknown
 
@@ -202,6 +203,25 @@ jobs:
     permissions:
       contents: read
       security-events: write # grype findings to code scanning
+
+  lockfile:
+    name: Workflow lockfile (actions.lock)
+    # Fails when a `uses:` has no entry in .github/workflows/actions.lock, a
+    # locked tag moved upstream, or a locked commit is gone. The runner checks
+    # the same at job start; this reports it on the PR, before any job runs an
+    # action. After changing a `uses:`, run `gh actions-lock` and commit.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: ${{ env.EGRESS_GITHUB }}
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/gh-actions-lock@verify/v0.5.1
 
   zizmor:
     name: Workflow security (zizmor)
